@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forager · first-session grocery recommender</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◐</span> Forager</div>
+    <div class="topbar-right">
+      <label class="model-pick">Model
+        <select id="model-select" aria-label="Recommendation model"></select>
+      </label>
+      <button id="edit-prefs" class="ghost" hidden>Edit preferences</button>
+      <button id="new-session" class="ghost" hidden>New session</button>
+    </div>
+  </header>
+
+  <!-- ============ Step 1: onboarding ============ -->
+  <main id="onboarding" class="screen">
+    <section class="onb-card">
+      <p class="eyebrow">Step 1 of 2 · Onboarding</p>
+      <h1>Welcome! What do you usually shop for?</h1>
+      <p class="muted">You're a new shopper, so we don't know your history yet. Your answers are all
+        the recommender has before your first item goes in the cart. Pick in order of preference; your
+        first choice counts most.</p>
+
+      <h2>Departments <span class="count" id="dept-count">0 / 3</span></h2>
+      <div id="dept-grid" class="chip-grid"></div>
+
+      <h2>Aisles <span class="count" id="aisle-count">0 / 5</span></h2>
+      <input id="aisle-filter" class="text-input" type="search" placeholder="Filter aisles…">
+      <p class="muted small" id="aisle-hint">Aisles from your chosen departments are listed first.</p>
+      <div id="aisle-grid" class="chip-grid aisles"></div>
+
+      <div class="onb-actions">
+        <button id="skip-onb" class="ghost">Skip</button>
+        <button id="start-shopping" class="primary">Start shopping →</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ Step 2: shop ============ -->
+  <main id="shop" class="screen shop" hidden>
+    <section class="panel browse">
+      <h2>Browse</h2>
+      <input id="search" class="text-input" type="search" placeholder="Search products, e.g. banana, oat milk" autocomplete="off">
+      <div class="filters">
+        <select id="filter-dept" aria-label="Department"><option value="">All departments</option></select>
+      </div>
+      <ul id="search-results" class="product-list"></ul>
+    </section>
+
+    <section class="panel recs">
+      <div class="recs-head">
+        <h2>Recommended for you</h2>
+        <span id="latency" class="muted small"></span>
+      </div>
+      <div class="stage-box">
+        <div class="stage-line"><span id="stage-badge" class="badge">Stage 0</span><span id="stage-text"></span></div>
+        <div id="weight-bar" class="weight-bar" aria-label="Signal weights"></div>
+        <div id="weight-legend" class="weight-legend"></div>
+      </div>
+      <ol id="rec-list" class="product-list recs-list"></ol>
+    </section>
+
+    <section class="panel cart">
+      <h2>Your basket <span class="count" id="cart-count">0</span></h2>
+      <ol id="cart-list" class="cart-list"></ol>
+      <p id="cart-empty" class="muted small">Empty. Add something from Browse or from the recommendations.</p>
+      <div class="prefs-summary">
+        <h3>Your onboarding answers</h3>
+        <div id="prefs-summary" class="small"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# --- Data: never commit (≈900 MB, and Kaggle's Instacart licence forbids redistribution)
+data/raw/*
+data/sample/*
+!data/raw/.gitkeep
+!data/sample/.gitkeep
+
+# --- Rebuildable outputs
+# model bundle: rebuild with scripts/build_app_artifacts.py
+app_data/
+# numbers from synthetic data, meaningless
+results_sample/
+# old results snapshots (results.tar.gz, results2-4.tar.gz)
+*.tar.gz
+*.zip
+
+# results/ IS committed (small md/csv/png + split.csv = the fixed user split,
+# needed to reproduce every number in the thesis). Ignore only per-query dumps:
+results/**/*per_query*.csv
+
+# --- Python / tooling
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# --- OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
