@@ -120,7 +120,9 @@ def test_stage1_hybrid_switches_to_basket(client):
     assert r["weights"] == {"basket": 1.0}
     top = r["items"][0]
     assert top["product_id"] == 7                                  # pasta -> tomato sauce
-    assert top["reason"] == {"signal": "basket", "text": "Often bought with Pasta"}
+    assert top["reason"]["signal"] == "basket" and top["reason"]["source"] == "Pasta"
+    assert 0 < top["reason"]["share"] <= 1
+    assert top["reason"]["text"] == "In almost every order that includes Pasta"   # Pasta only ever sits with Sauce here
 
 
 def test_cart_items_never_recommended_and_duplicates_ignored(client):

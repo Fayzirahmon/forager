@@ -1,11 +1,6 @@
-"""Onboarding-prior recommender: ranks items by how popular they are within
-the departments/aisles the (simulated) new user picked at sign-up.
-
-This is Component 1 of the three feature spaces in the proposal (Step 4/5).
-It never looks at the basket prefix, only `query.onboarding`, so it is the
-component that should dominate at stage 0 (empty basket) and fade out as
-`prefix` grows -- exactly the behaviour Figure 2 describes.
-"""
+"""Onboarding-prior recommender (component 1): ranks items by popularity within the
+departments and aisles the new user picked. It reads only `query.onboarding`, never the
+basket, so it drives stage 0."""
 from __future__ import annotations
 
 import pandas as pd
@@ -28,7 +23,8 @@ class OnboardingPrior(Recommender):
         self.aisle_weight = aisle_weight
         self.pool = pool
         self.fallback = fallback or GlobalPopularity("all")
-        self.name = "OnboardingPrior"
+        self.name = ("OnboardingPrior" if (dept_weight, aisle_weight) == (1.0, 0.6)
+                     else f"OnboardingPrior[dept={dept_weight:g},aisle={aisle_weight:g}]")
 
     def fit(self, train_baskets: pd.DataFrame) -> "OnboardingPrior":
         self.fallback.fit(train_baskets)
@@ -38,11 +34,11 @@ class OnboardingPrior(Recommender):
         merged = counts.merge(self.products, on="product_id")
 
         self.by_dept_ = {
-            d: g.sort_values("n", ascending=False)["product_id"].head(self.pool).tolist()
+            d: g.sort_values(["n", "product_id"], ascending=[False, True], kind="mergesort")["product_id"].head(self.pool).tolist()
             for d, g in merged.groupby("department_id")
         }
         self.by_aisle_ = {
-            a: g.sort_values("n", ascending=False)["product_id"].head(self.pool).tolist()
+            a: g.sort_values(["n", "product_id"], ascending=[False, True], kind="mergesort")["product_id"].head(self.pool).tolist()
             for a, g in merged.groupby("aisle_id")
         }
         return self

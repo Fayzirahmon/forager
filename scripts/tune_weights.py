@@ -1,15 +1,10 @@
 """Grid-search the stage weight schedule on VALIDATION users only (never test).
 
-Fits OnboardingPrior, ItemCooccurrence and ContentSimilarity once, then
-evaluates every named schedule in WEIGHT_SCHEDULES by reusing those fitted
-components (cheap: no refitting per candidate). Writes
-results/<protocol>/weight_tuning_val.csv/.md and prints the winner by
-Recall@10 -- but ALSO prints the Recall_rep/Recall_expl breakdown for every
-schedule, because earlier tuning showed a repeat vs. explore trade-off that a
-single "best Recall@10" number can hide (see docs/decisions.md D5).
+Fits the components once, scores every schedule in WEIGHT_SCHEDULES, and prints the winner
+by Recall@10 with the repeat/explore breakdown (D5). `--suite v2` repeats the grid with the
+round-3 components (D9).
 
-    python scripts/tune_weights.py --data-dir data/raw --protocol first_order
-"""
+    python scripts/tune_weights.py --data-dir data/raw --protocol first_order"""
 import argparse
 import sys
 from pathlib import Path
@@ -17,8 +12,9 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from grocery_rec import (WEIGHT_SCHEDULES, ContentSimilarity, GlobalPopularity, ItemCooccurrence,  # noqa: E402
-                         OnboardingPrior, StageAwareHybrid, build_queries, evaluate, load_instacart)
+from grocery_rec import (TUNED_COMPONENTS, WEIGHT_SCHEDULES, ContentSimilarity, GlobalPopularity,  # noqa: E402
+                         ItemCooccurrence, OnboardingBoost, OnboardingPrior, StageAwareHybrid, build_queries,
+                         evaluate, load_instacart)
 
 
 def main():
@@ -29,6 +25,8 @@ def main():
     ap.add_argument("--max-val-users", type=int, default=None)
     ap.add_argument("--stages", default="0,1,2,3")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--suite", default="oct6", choices=["oct6", "v2"],
+                    help="oct6 = the 6 Oct components; v2 = round-3 tuned components (D9)")
     a = ap.parse_args()
 
     out = Path(a.out_dir)
@@ -50,15 +48,24 @@ def main():
     print(f"{len(val_queries):,} queries from {len({q.user_id for q in val_queries}):,} validation users")
 
     print("Fitting shared components (onboarding, co-occurrence, content, popularity fallback) once ...")
-    onboarding = OnboardingPrior(ds.products).fit(train_b)
-    cooc = ItemCooccurrence("count").fit(train_b)
+    t = TUNED_COMPONENTS
+    if a.suite == "v2":
+        onboarding = OnboardingPrior(ds.products, **t["onboarding_kwargs"]).fit(train_b)
+        cooc = ItemCooccurrence(**t["cooc_kwargs"]).fit(train_b)
+    else:
+        onboarding = OnboardingPrior(ds.products).fit(train_b)
+        cooc = ItemCooccurrence("count").fit(train_b)
     content = ContentSimilarity(ds.products).fit(train_b)
     fallback = GlobalPopularity("all").fit(train_b)
     components = {"onboarding": onboarding, "basket": cooc, "content": content}
+    candidates = [(name, schedule, components) for name, schedule in WEIGHT_SCHEDULES.items()]
+    if a.suite == "v2":
+        boosted = dict(components, basket=OnboardingBoost(cooc, ds.products, **t["boost_kwargs"]))
+        candidates.append(("tuned_2way + boost (v2)", WEIGHT_SCHEDULES["tuned_2way"], boosted))
 
     rows = []
-    for name, schedule in WEIGHT_SCHEDULES.items():
-        model = StageAwareHybrid(components=components, fallback=fallback, weight_schedule=schedule, name=name)
+    for name, schedule, comps in candidates:
+        model = StageAwareHybrid(components=comps, fallback=fallback, weight_schedule=schedule, name=name)
         model.fit(train_b)  # no-op refit (components already fitted); just refits the shared fallback
         _, s = evaluate(model, val_queries, catalog_size=ds.products.shape[0])
         row = s[s.stage == "all"].iloc[0].to_dict()
@@ -70,8 +77,9 @@ def main():
 
     res = pd.DataFrame(rows).sort_values("Recall@10", ascending=False)
     cols = ["schedule", "n_queries", "Recall@10", "NDCG@10", "Recall_rep@10", "Recall_expl@10", "Recall@20"]
-    res[cols].to_csv(out / a.protocol / "weight_tuning_val.csv", index=False)
-    (out / a.protocol / "weight_tuning_val.md").write_text(res[cols].to_markdown(index=False, floatfmt=".4f"))
+    suffix = "_v2" if a.suite == "v2" else ""
+    res[cols].to_csv(out / a.protocol / f"weight_tuning_val{suffix}.csv", index=False)
+    (out / a.protocol / f"weight_tuning_val{suffix}.md").write_text(res[cols].to_markdown(index=False, floatfmt=".4f"))
 
     best = res.iloc[0]
     print(f"\nBest by Recall@10 on validation: '{best['schedule']}' "
@@ -80,7 +88,7 @@ def main():
     if best_expl["schedule"] != best["schedule"]:
         print(f"Best by Recall_expl@10 instead: '{best_expl['schedule']}' "
              f"(Recall@10={best_expl['Recall@10']:.4f}, Recall_expl@10={best_expl['Recall_expl@10']:.4f}) "
-             "-- confirms the repeat/explore trade-off; report both in Chapter 4.")
+             "(repeat/explore trade-off).")
 
 
 if __name__ == "__main__":

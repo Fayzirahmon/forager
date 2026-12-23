@@ -1,0 +1,48 @@
+# Re-run of every experiment from the fixed code, 6 Oct 2026 (cloud machine: Python 3.13, pandas 2.3.3, NumPy 2.2.6).
+# Outputs were written to results_fixed/ and then copied into results/.
+=== baselines_first_order start 12:38:12
+### scripts/run_baselines.py --data-dir data/raw --out-dir results_fixed --protocol first_order --max-test-users 15000 seconds=247 peak_mb=3701
+=== baselines_first_order end 12:42:19
+=== tuning_first_order start 12:42:19
+### scripts/tune_weights.py --data-dir data/raw --out-dir results_fixed --protocol first_order seconds=433 peak_mb=3648
+=== tuning_first_order end 12:49:32
+=== hybrid_first_order start 12:49:32
+### scripts/run_hybrid.py --data-dir data/raw --out-dir results_fixed --protocol first_order --max-test-users 15000 seconds=413 peak_mb=3854
+=== hybrid_first_order end 12:56:25
+=== significance_first_order start 12:56:25
+=== Recall@10 ===
+=== NDCG@10 ===
+### scripts/run_significance.py --data-dir data/raw --out-dir results_fixed --protocol first_order --max-test-users 15000 seconds=221 peak_mb=3741
+=== significance_first_order end 13:00:06
+=== noise_first_order start 13:00:06
+### scripts/run_onboarding_sensitivity.py --data-dir data/raw --out-dir results_fixed --protocol first_order --max-test-users 15000 seconds=247 peak_mb=3493
+=== noise_first_order end 13:04:13
+=== baselines_masked_last start 13:04:13
+### scripts/run_baselines.py --data-dir data/raw --out-dir results_fixed --protocol masked_last --max-test-users 15000 seconds=212 peak_mb=3723
+=== baselines_masked_last end 13:07:45
+=== tuning_masked_last start 13:07:45
+### scripts/tune_weights.py --data-dir data/raw --out-dir results_fixed --protocol masked_last seconds=435 peak_mb=3665
+=== tuning_masked_last end 13:15:01
+=== hybrid_masked_last start 13:15:01
+### scripts/run_hybrid.py --data-dir data/raw --out-dir results_fixed --protocol masked_last --max-test-users 15000 seconds=406 peak_mb=3890
+=== hybrid_masked_last end 13:21:47
+=== significance_masked_last start 13:21:47
+=== Recall@10 ===
+=== NDCG@10 ===
+### scripts/run_significance.py --data-dir data/raw --out-dir results_fixed --protocol masked_last --max-test-users 15000 seconds=234 peak_mb=3777
+=== significance_masked_last end 13:25:42
+=== noise_masked_last start 13:25:42
+### scripts/run_onboarding_sensitivity.py --data-dir data/raw --out-dir results_fixed --protocol masked_last --max-test-users 15000 seconds=245 peak_mb=3415
+=== noise_masked_last end 13:29:47
+=== figure start 13:29:47
+### scripts/make_switch_figure.py --results results_fixed/first_order/hybrid_test.csv --out-dir results_fixed/figures seconds=1 peak_mb=126
+=== figure end 13:29:49
+=== bundle start 13:29:49
+### scripts/build_app_artifacts.py --data-dir data/raw --split results/split.csv --out app_data/model_bundle_fixed.pkl seconds=91 peak_mb=3447
+=== bundle end 13:31:20
+=== sweep_first_order start 13:31:20
+### scripts/content_config_sweep.py --data-dir data/raw --out-dir results_fixed --protocol first_order seconds=615 peak_mb=3497
+=== sweep_first_order end 13:41:35
+=== sweep_masked_last start 13:41:35
+### scripts/content_config_sweep.py --data-dir data/raw --out-dir results_fixed --protocol masked_last seconds=621 peak_mb=3428
+=== sweep_masked_last end 13:51:57

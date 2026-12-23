@@ -2,7 +2,7 @@
 
 Run (from the repo root, after building the bundle):
 
-    uvicorn app.api:create_app --factory --reload
+    python -m uvicorn app.api:create_app --factory --reload
     # then open http://127.0.0.1:8000
 
 The API is stateless: the browser keeps the onboarding answers and the cart
@@ -48,6 +48,15 @@ def create_app(service: RecommenderService | None = None, bundle_path: str | Pat
     app = FastAPI(title="Forager API",
                   description="Backend for Forager, the FYP2 stage-aware hybrid recommender for first-session grocery shoppers.")
     app.state.service = service
+
+    @app.middleware("http")
+    async def no_stale_pages(request, call_next):
+        # The page and its JS/CSS must be re-checked on every load, otherwise the browser can
+        # keep showing an old version of the UI after the files change.
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/api/health")
     def health():

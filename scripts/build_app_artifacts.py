@@ -1,9 +1,11 @@
 """Train the demo app's models ONCE and save them as app_data/model_bundle.pkl.
 
 Uses the fixed user split (results/split.csv) and fits on TRAIN users only,
-so the app serves exactly the model evaluated in the thesis (tuned_2way).
+so the app serves exactly the model evaluated in the thesis: the v2 hybrid
+(docs/decisions.md D9) by default, or the 6 Oct one with --suite oct6.
 
     python scripts/build_app_artifacts.py --data-dir data/raw
+    python scripts/build_app_artifacts.py --data-dir data/raw --suite oct6 --out app_data/oct6_bundle.pkl
     python scripts/build_app_artifacts.py --data-dir data/sample --out app_data/sample_bundle.pkl   # quick test
 
 Full data: expect a few minutes and 4-6 GB of RAM (same as run_hybrid.py).
@@ -31,6 +33,8 @@ def main():
     ap.add_argument("--with-content", action="store_true",
                     help="also fit ContentSimilarity (explored-but-rejected component, D5)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--suite", default="v2", choices=["v2", "oct6"],
+                    help="v2 = round-3 tuned models (D9); oct6 = the models of the 6 Oct run")
     a = ap.parse_args()
 
     t0 = time.time()
@@ -50,7 +54,7 @@ def main():
         train_users = split_users(ds.orders["user_id"].unique(), seed=a.seed)["train"]
         print(f"{split_path} not found; recomputed the seed-{a.seed} split")
 
-    bundle = build_bundle(ds, train_users, with_content=a.with_content)
+    bundle = build_bundle(ds, train_users, with_content=a.with_content, suite=a.suite)
     bundle.meta["data_dir"] = str(a.data_dir)
     out = save_bundle(bundle, a.out)
     size_mb = out.stat().st_size / 1e6

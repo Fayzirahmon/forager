@@ -1,14 +1,8 @@
 """Data layer for the demo app.
 
-Training the recommenders on the full Instacart data takes minutes and several
-GB of RAM, which is far too slow to do every time the web server starts. So we
-fit everything ONCE (scripts/build_app_artifacts.py) and save a single
-"model bundle" file. The API then loads the bundle in a few seconds.
-
-The bundle is trained on TRAIN users only (same fixed split as the thesis
-experiments, results/split.csv), so the demo serves exactly the model that was
-evaluated -- no validation or test user's baskets are ever seen.
-"""
+Fitting the models on the full data takes minutes, so scripts/build_app_artifacts.py fits
+them once on TRAIN users only (results/split.csv) and saves app_data/model_bundle.pkl,
+which the API loads in seconds. `suite`: "v2" (default, docs/decisions.md D9) or "oct6"."""
 from __future__ import annotations
 
 import pickle
@@ -20,11 +14,12 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from grocery_rec import (ContentSimilarity, GlobalPopularity, ItemCooccurrence,  # noqa: E402
-                         OnboardingPrior)
+from grocery_rec import (TUNED_COMPONENTS, ContentSimilarity, GlobalPopularity, ItemCooccurrence,  # noqa: E402
+                         OnboardingBoost, OnboardingPrior)
 from grocery_rec.data import Dataset  # noqa: E402
 
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
+SUITES = ("v2", "oct6")
 DEFAULT_BUNDLE_PATH = Path(__file__).resolve().parents[1] / "app_data" / "model_bundle.pkl"
 
 
@@ -35,6 +30,7 @@ class ModelBundle:
     departments: pd.DataFrame    # department_id, department, n_products
     aisles: pd.DataFrame         # aisle_id, aisle, department_id, n_products
     components: dict             # "onboarding", "basket" and optionally "content" -> fitted recommenders
+                                 # (in v2 "basket" is an OnboardingBoost around the co-occurrence model)
     popularity: GlobalPopularity
     meta: dict = field(default_factory=dict)
     version: int = BUNDLE_VERSION
@@ -50,18 +46,24 @@ def _catalog(ds: Dataset, train_baskets: pd.DataFrame) -> pd.DataFrame:
     return cat.sort_values("n_purchases", ascending=False).reset_index(drop=True)
 
 
-def build_bundle(ds: Dataset, train_users, with_content: bool = False, log=print) -> ModelBundle:
+def build_bundle(ds: Dataset, train_users, with_content: bool = False, suite: str = "v2",
+                 log=print) -> ModelBundle:
     """Fit all components on TRAIN users' baskets and package them."""
+    if suite not in SUITES:
+        raise ValueError(f"suite must be one of {SUITES}")
     train_users = set(int(u) for u in train_users)
     train_b = ds.baskets[ds.baskets["user_id"].isin(train_users)]
     log(f"Training on {len(train_users):,} train users, {train_b['order_id'].nunique():,} orders")
 
     log("Fitting popularity fallback ...")
     popularity = GlobalPopularity("all").fit(train_b)
+    t = TUNED_COMPONENTS if suite == "v2" else {"onboarding_kwargs": {}, "cooc_kwargs": {"weighting": "count"}}
     log("Fitting onboarding prior ...")
-    onboarding = OnboardingPrior(ds.products, fallback=popularity).fit(train_b)
+    onboarding = OnboardingPrior(ds.products, fallback=popularity, **t["onboarding_kwargs"]).fit(train_b)
     log("Fitting item co-occurrence (basket component) ...")
-    basket = ItemCooccurrence("count", fallback=popularity).fit(train_b)
+    basket = ItemCooccurrence(fallback=popularity, **t["cooc_kwargs"]).fit(train_b)
+    if suite == "v2":
+        basket = OnboardingBoost(basket, ds.products, fallback=popularity, **t["boost_kwargs"])
     components = {"onboarding": onboarding, "basket": basket}
     if with_content:
         log("Fitting content similarity (optional, rejected in D5) ...")
@@ -82,6 +84,7 @@ def build_bundle(ds: Dataset, train_users, with_content: bool = False, log=print
         "n_train_orders": int(train_b["order_id"].nunique()),
         "n_products": int(len(catalog)),
         "schedule": "tuned_2way",
+        "suite": suite,
         "with_content": with_content,
     }
     return ModelBundle(catalog=catalog, departments=departments.reset_index(drop=True),

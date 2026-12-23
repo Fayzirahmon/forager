@@ -1,0 +1,45 @@
+# Round 3 (D9): validation tuning, then ONE test-set run with the settings frozen in TUNED_COMPONENTS, 27 Oct 2026.
+# Cloud machine: Python 3.13.17, pandas 2.3.3, NumPy 2.2.6, SciPy 1.18.1. Same data, split.csv and seed as the 6 Oct run.
+# Both protocols ran side by side (times overlap). Outputs: results/<protocol>/component_tuning_val.*, weight_tuning_val_v2.*, hybrid_test_v2.*, significance_test_v2.md, onboarding_noise_sensitivity_v2.*
+=== tune_components_first_order start 01:26:18
+### scripts/tune_components.py --data-dir data/raw --protocol first_order seconds=674 peak_mb=4319
+=== tune_components_first_order end 01:37:32
+=== tune_components_masked_last start 01:26:18
+### scripts/tune_components.py --data-dir data/raw --protocol masked_last seconds=675 peak_mb=4301
+=== tune_components_masked_last end 01:37:33
+=== tuning_v2_first_order start 01:37:53
+### scripts/tune_weights.py --data-dir data/raw --protocol first_order --suite v2 seconds=398 peak_mb=4084
+=== tuning_v2_first_order end 01:44:31
+=== tuning_v2_masked_last start 01:37:53
+### scripts/tune_weights.py --data-dir data/raw --protocol masked_last --suite v2 seconds=396 peak_mb=3952
+=== tuning_v2_masked_last end 01:44:29
+=== hybrid_v2_first_order start 01:44:45
+### scripts/run_hybrid.py --data-dir data/raw --protocol first_order --max-test-users 15000 --suite v2 seconds=283 peak_mb=3972
+=== hybrid_v2_first_order end 01:49:27
+=== significance_v2_first_order start 01:49:27
+### scripts/run_significance.py --data-dir data/raw --protocol first_order --max-test-users 15000 --suite v2 seconds=365 peak_mb=4113
+=== significance_v2_first_order end 01:55:33
+=== noise_v2_first_order start 01:55:33
+### scripts/run_onboarding_sensitivity.py --data-dir data/raw --protocol first_order --max-test-users 15000 --suite v2 seconds=340 peak_mb=3706
+=== noise_v2_first_order end 02:01:13
+=== hybrid_v2_masked_last start 01:44:45
+### scripts/run_hybrid.py --data-dir data/raw --protocol masked_last --max-test-users 15000 --suite v2 seconds=282 peak_mb=3989
+=== hybrid_v2_masked_last end 01:49:27
+=== significance_v2_masked_last start 01:49:27
+### scripts/run_significance.py --data-dir data/raw --protocol masked_last --max-test-users 15000 --suite v2 seconds=366 peak_mb=4091
+=== significance_v2_masked_last end 01:55:33
+=== noise_v2_masked_last start 01:55:33
+### scripts/run_onboarding_sensitivity.py --data-dir data/raw --protocol masked_last --max-test-users 15000 --suite v2 seconds=340 peak_mb=3763
+=== noise_v2_masked_last end 02:01:13
+=== sig_fo_user start 04:13:06
+### scripts/run_significance.py --data-dir data/raw --protocol first_order --max-test-users 15000 --suite v2 seconds=337 peak_mb=4070 exit=0
+=== sig_fo_user end 04:18:43
+=== sig_ml_user start 04:18:43
+### scripts/run_significance.py --data-dir data/raw --protocol masked_last --max-test-users 15000 --suite v2 seconds=344 peak_mb=4116 exit=0
+=== sig_ml_user end 04:24:26
+=== sig_masked_last_bysize start 04:33:27
+=== sig_first_order_bysize start 04:33:27
+### scripts/run_significance.py --data-dir data/raw --protocol masked_last --max-test-users 15000 --suite v2 seconds=336 peak_mb=4074 exit=0
+=== sig_masked_last_bysize end 04:39:02
+### scripts/run_significance.py --data-dir data/raw --protocol first_order --max-test-users 15000 --suite v2 seconds=336 peak_mb=4101 exit=0
+=== sig_first_order_bysize end 04:39:02

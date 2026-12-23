@@ -5,6 +5,11 @@ Uses the SAME fixed user split as run_baselines.py (results/split.csv) so all
 numbers are directly comparable.
 
     python scripts/run_hybrid.py --data-dir data/raw --protocol first_order --max-test-users 15000
+
+`--suite v2` runs the round-3 models instead (docs/decisions.md D9): the 6 Oct
+rows next to the tuned co-occurrence baseline, the tuned onboarding prior and
+the v2 hybrid, written to hybrid_<split>_v2.csv/.md so the 6 Oct files stay as
+they are.
 """
 import argparse
 import sys
@@ -13,10 +18,31 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from grocery_rec import (WEIGHT_SCHEDULES, ContentSimilarity, GlobalPopularity, ItemCooccurrence,  # noqa: E402
-                         OnboardingPrior, StageAwareHybrid, build_queries, evaluate, load_instacart,
-                         split_users)
+from grocery_rec import (TUNED_COMPONENTS, WEIGHT_SCHEDULES, ContentSimilarity, GlobalPopularity,  # noqa: E402
+                         ItemCooccurrence, OnboardingBoost, OnboardingPrior, StageAwareHybrid, build_queries,
+                         evaluate, load_instacart, split_users)
 from grocery_rec.protocol import split_to_frame  # noqa: E402
+
+
+def v2_models(products):
+    """6 Oct rows plus the round-3 rows. The hybrids reuse the single models'
+    components (same objects), which the evaluation loop fits first."""
+    t = TUNED_COMPONENTS
+    pop = GlobalPopularity("all")
+    cooc_old, cooc_new = ItemCooccurrence("count"), ItemCooccurrence(**t["cooc_kwargs"])
+    onb_old, onb_new = OnboardingPrior(products), OnboardingPrior(products, **t["onboarding_kwargs"])
+    content = ContentSimilarity(products)
+    switch = WEIGHT_SCHEDULES["tuned_2way"]
+    boosted = OnboardingBoost(cooc_new, products, **t["boost_kwargs"])
+    return [
+        pop, cooc_old, cooc_new, onb_old, onb_new, content,
+        StageAwareHybrid(components={"onboarding": onb_old, "basket": cooc_old, "content": content},
+                         weight_schedule=switch, name="Hybrid[tuned-2way]"),
+        StageAwareHybrid(components={"onboarding": onb_new, "basket": cooc_new, "content": content},
+                         weight_schedule=switch, name="Hybrid[v2-no-boost]"),
+        StageAwareHybrid(components={"onboarding": onb_new, "basket": boosted, "content": content},
+                         weight_schedule=switch, name="Hybrid[v2]"),
+    ]
 
 
 def main():
@@ -28,6 +54,8 @@ def main():
     ap.add_argument("--max-test-users", type=int, default=None)
     ap.add_argument("--stages", default="0,1,2,3")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--suite", default="oct6", choices=["oct6", "v2"],
+                    help="oct6 = the models of the 6 Oct run; v2 = round-3 tuned models (D9)")
     a = ap.parse_args()
 
     out = Path(a.out_dir)
@@ -51,7 +79,7 @@ def main():
                             seed=a.seed, max_users=a.max_test_users)
     print(f"{len(queries):,} queries from {len({q.user_id for q in queries}):,} {a.eval_split} users")
 
-    models = [
+    models = v2_models(ds.products) if a.suite == "v2" else [
         GlobalPopularity("all"),
         ItemCooccurrence("count"),
         OnboardingPrior(ds.products),
@@ -68,10 +96,13 @@ def main():
         summaries.append(s)
     res = pd.concat(summaries, ignore_index=True)
     res.insert(0, "protocol", a.protocol)
-    res.to_csv(out / a.protocol / f"hybrid_{a.eval_split}.csv", index=False)
+    suffix = "_v2" if a.suite == "v2" else ""
+    res.to_csv(out / a.protocol / f"hybrid_{a.eval_split}{suffix}.csv", index=False)
     cols = ["model", "stage", "n_queries", "Recall@10", "NDCG@10", "Recall_rep@10", "Recall_expl@10", "Recall@20"]
+    if a.suite == "v2":
+        cols += ["HR@10", "Coverage@10"]
     md = res[cols].to_markdown(index=False, floatfmt=".4f")
-    (out / a.protocol / f"hybrid_{a.eval_split}.md").write_text(md)
+    (out / a.protocol / f"hybrid_{a.eval_split}{suffix}.md").write_text(md)
     print(md)
 
 

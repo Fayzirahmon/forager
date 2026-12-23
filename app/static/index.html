@@ -2,82 +2,195 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Forager · first-session grocery recommender</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#1f4a37">
+  <title>Forager · Groceries that go together</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f4a37'/%3E%3Cpath d='M9 23C9 14 14 9 23 9c0 9-5 14-14 14zM9 23l8-8' fill='none' stroke='%23dfeac8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/icons.js" defer></script>
+  <script src="/static/department-photos.js" defer></script>
+  <script src="/static/app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="logo">◐</span> Forager</div>
-    <div class="topbar-right">
-      <label class="model-pick">Model
-        <select id="model-select" aria-label="Recommendation model"></select>
-      </label>
-      <button id="edit-prefs" class="ghost" hidden>Edit preferences</button>
-      <button id="new-session" class="ghost" hidden>New session</button>
-    </div>
-  </header>
+<a class="skip" href="#main">Skip to products</a>
+<div class="topbar">No account needed <span aria-hidden="true">·</span> Suggestions update as you shop</div>
+<header class="header">
+  <a class="brand" href="/" aria-label="Forager home">
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19C5 10.2 10.2 5 19 5c0 8.8-5.2 14-14 14z"/><path d="M5 19 14.5 9.5"/></svg></span>
+    <span class="brand-name">forager</span>
+  </a>
+  <nav aria-label="Main navigation">
+    <button class="nav active" data-view="discover" aria-current="page">For you</button>
+    <button class="nav" data-view="browse">Browse</button>
+    <button class="nav" data-view="research">Research lab</button>
+  </nav>
+  <form id="search-form" class="header-search" role="search" autocomplete="off">
+    <label class="search-field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="search" type="search" placeholder="Search bananas, oat milk, sourdough…" aria-label="Search products"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
+    </label>
+    <div id="suggest" class="suggest" role="listbox" aria-label="Suggestions" hidden></div>
+  </form>
+  <button class="fav-link" data-view="favourites" aria-label="Favourites">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>
+    <span id="fav-count">0</span>
+  </button>
+  <button class="basket-link" data-action="basket" aria-label="Open basket">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.2h16l-1.6 9.2a1.6 1.6 0 0 1-1.6 1.4H7.2a1.6 1.6 0 0 1-1.6-1.4z"/><path d="m8 10.2 4-6.2 4 6.2"/></svg>
+    Basket <span id="header-count">0</span>
+  </button>
+</header>
 
-  <!-- ============ Step 1: onboarding ============ -->
-  <main id="onboarding" class="screen">
-    <section class="onb-card">
-      <p class="eyebrow">Step 1 of 2 · Onboarding</p>
-      <h1>Welcome! What do you usually shop for?</h1>
-      <p class="muted">You're a new shopper, so we don't know your history yet. Your answers are all
-        the recommender has before your first item goes in the cart. Pick in order of preference; your
-        first choice counts most.</p>
+<main id="main" tabindex="-1">
+  <div id="startup" class="empty">Loading the store…</div>
+  <div id="app" hidden>
+    <section id="shop-view">
+      <div class="hero">
+        <div class="hero-text">
+          <p class="eyebrow">Your first shop, made easier</p>
+          <h1>Groceries that go together.</h1>
+          <p class="hero-copy">Add one item and see what other shoppers usually buy with it, learned from <span id="order-count">millions of</span> real grocery orders.</p>
+          <div class="hero-actions">
+            <button class="primary" data-action="preferences">Set your preferences</button>
+            <span class="hero-note">Optional. Takes 20 seconds.</span>
+          </div>
+        </div>
+        <ol class="hero-steps" aria-label="How it works">
+          <li><span>1</span><strong>Tell us what you like</strong>Pick up to 3 departments, or skip it.</li>
+          <li><span>2</span><strong>Add an item</strong>Anything you need today.</li>
+          <li><span>3</span><strong>Get matching picks</strong>Suggestions update with every item.</li>
+        </ol>
+      </div>
 
-      <h2>Departments <span class="count" id="dept-count">0 / 3</span></h2>
-      <div id="dept-grid" class="chip-grid"></div>
+      <div class="shop-layout" id="shop-layout">
+        <nav id="dept-nav" class="dept-nav" aria-label="Departments" hidden></nav>
+        <section class="products-area" aria-label="Products">
+          <div class="section-top">
+            <div>
+              <p class="eyebrow" id="section-kicker">Recommended</p>
+              <h2 id="section-title">Popular right now</h2>
+              <p id="section-description" class="subtext">Best-sellers to get you started. Suggestions change as you fill your basket.</p>
+            </div>
+            <button class="text-button" data-action="preferences" id="preferences-label">Set preferences</button>
+          </div>
+          <div id="update-banner" class="update-banner" role="status" aria-live="polite"></div>
 
-      <h2>Aisles <span class="count" id="aisle-count">0 / 5</span></h2>
-      <input id="aisle-filter" class="text-input" type="search" placeholder="Filter aisles…">
-      <p class="muted small" id="aisle-hint">Aisles from your chosen departments are listed first.</p>
-      <div id="aisle-grid" class="chip-grid aisles"></div>
+          <div id="browse-tools" class="browse-tools" hidden>
+            <label class="sr-only" for="department">Department</label>
+            <select id="department"><option value="">All departments</option></select>
+            <div class="chips" role="group" aria-label="Filters">
+              <button class="chip" data-filter="organic" aria-pressed="false">Organic</button>
+              <button class="chip" data-filter="gluten free" aria-pressed="false">Gluten-free</button>
+              <button class="chip" data-filter="vegan" aria-pressed="false">Vegan</button>
+            </div>
+            <label class="sort">Sort by
+              <select id="sort">
+                <option value="popular">Most popular</option>
+                <option value="price-asc">Price: low to high</option>
+                <option value="price-desc">Price: high to low</option>
+                <option value="name">Name: A to Z</option>
+              </select>
+            </label>
+          </div>
 
-      <div class="onb-actions">
-        <button id="skip-onb" class="ghost">Skip</button>
-        <button id="start-shopping" class="primary">Start shopping →</button>
+          <section id="saved-lists" class="saved-lists" aria-label="Saved lists" hidden></section>
+          <div id="products" class="product-grid" aria-live="polite" aria-busy="false"></div>
+          <div class="load-row">
+            <button id="more" class="secondary" data-action="more" hidden>Show more products</button>
+            <p id="result-note" class="small"></p>
+          </div>
+          <div id="shelves" class="shelves"></div>
+        </section>
+        <aside class="basket" id="desktop-basket" aria-label="Your basket"></aside>
       </div>
     </section>
-  </main>
 
-  <!-- ============ Step 2: shop ============ -->
-  <main id="shop" class="screen shop" hidden>
-    <section class="panel browse">
-      <h2>Browse</h2>
-      <input id="search" class="text-input" type="search" placeholder="Search products, e.g. banana, oat milk" autocomplete="off">
-      <div class="filters">
-        <select id="filter-dept" aria-label="Department"><option value="">All departments</option></select>
-      </div>
-      <ul id="search-results" class="product-list"></ul>
+    <section id="product-view" hidden>
+      <button class="text-button back" data-action="back">← Back</button>
+      <div id="product-detail" class="product-detail"></div>
+      <section class="pd-section" aria-labelledby="pd-together-title">
+        <h2 id="pd-together-title">Often bought with this</h2>
+        <p class="subtext">From real orders that include this product (item co-occurrence).</p>
+        <div id="pd-together" class="product-grid"></div>
+      </section>
+      <section class="pd-section" aria-labelledby="pd-similar-title">
+        <h2 id="pd-similar-title">More from this aisle</h2>
+        <div id="pd-similar" class="product-grid"></div>
+      </section>
     </section>
 
-    <section class="panel recs">
-      <div class="recs-head">
-        <h2>Recommended for you</h2>
-        <span id="latency" class="muted small"></span>
+    <section id="review-view" hidden>
+      <div class="review-head">
+        <button class="text-button" data-view="discover">← Continue shopping</button>
+        <h1>Review your basket</h1>
+        <p class="subtext" id="review-sub"></p>
       </div>
-      <div class="stage-box">
-        <div class="stage-line"><span id="stage-badge" class="badge">Stage 0</span><span id="stage-text"></span></div>
-        <div id="weight-bar" class="weight-bar" aria-label="Signal weights"></div>
-        <div id="weight-legend" class="weight-legend"></div>
-      </div>
-      <ol id="rec-list" class="product-list recs-list"></ol>
-    </section>
-
-    <section class="panel cart">
-      <h2>Your basket <span class="count" id="cart-count">0</span></h2>
-      <ol id="cart-list" class="cart-list"></ol>
-      <p id="cart-empty" class="muted small">Empty. Add something from Browse or from the recommendations.</p>
-      <div class="prefs-summary">
-        <h3>Your onboarding answers</h3>
-        <div id="prefs-summary" class="small"></div>
+      <div class="review-layout">
+        <div>
+          <div id="review-list" class="review-list"></div>
+          <section class="forgotten" id="forgotten-section" aria-labelledby="forgotten-title">
+            <h2 id="forgotten-title">You might have forgotten</h2>
+            <p class="subtext">Picked by the recommender for this exact basket.</p>
+            <div id="forgotten" class="product-grid"></div>
+          </section>
+        </div>
+        <aside class="summary-card" id="review-summary" aria-label="Basket summary"></aside>
       </div>
     </section>
-  </main>
 
-  <div id="toast" class="toast" role="status" hidden></div>
-  <script src="/static/app.js"></script>
+    <section id="research-view" hidden>
+      <div class="research-heading">
+        <p class="eyebrow">Behind the suggestions</p>
+        <h1>Research lab</h1>
+        <p>The same basket, ranked by four approaches. See what changes, and why.</p>
+      </div>
+      <div class="research-context" id="research-context"></div>
+      <div id="research-results" class="comparison-grid" aria-live="polite"></div>
+      <p class="research-note">Recall@10 is the share of a shopper’s held-out purchases found in the top 10 suggestions. Scores come from the offline evaluation on 15,000 first-order test shoppers; they are not live accuracy estimates. The proposed hybrid uses preferences for an empty basket, then hands over to co-occurrence once an item is added.</p>
+    </section>
+
+    <footer>
+      <span class="brand footer-brand"><span class="brand-name">forager</span></span>
+      <p>A final-year project demo built on the Instacart Online Grocery dataset (2017). No real orders are placed. Prices are indicative, for demonstration.<span id="photo-credits" hidden> Department photos from Wikimedia Commons (<a href="/static/img/departments/credits.html">credits</a>).</span></p>
+    </footer>
+  </div>
+</main>
+
+<dialog id="preferences-dialog" aria-labelledby="pref-title">
+  <div class="dialog-head">
+    <p class="eyebrow">Preferences</p>
+    <button class="icon-button" data-close="preferences-dialog" aria-label="Close preferences">×</button>
+  </div>
+  <h2 id="pref-title">What do you usually buy?</h2>
+  <p>Choose up to 3 departments. Your first choice counts most.</p>
+  <div id="department-choices" class="department-choices"></div>
+  <button class="text-button" id="all-depts" data-action="all-depts">Show all departments</button>
+  <details id="aisle-details">
+    <summary>Narrow it down to aisles <span>Optional</span></summary>
+    <p class="small">Choose up to 5 aisles. Earlier choices count more.</p>
+    <div id="aisle-choices" class="aisle-choices"></div>
+  </details>
+  <p id="pref-feedback" class="small" role="status"></p>
+  <div class="dialog-actions">
+    <button class="text-button" data-action="clear-prefs">Skip, show best-sellers</button>
+    <button class="primary" data-action="save-prefs">Show my picks</button>
+  </div>
+</dialog>
+
+<dialog id="basket-dialog" aria-label="Your basket">
+  <div class="dialog-head">
+    <p class="eyebrow">Your shopping</p>
+    <button class="icon-button" data-close="basket-dialog" aria-label="Close basket">×</button>
+  </div>
+  <div id="mobile-basket"></div>
+</dialog>
+
+
+<div id="mobile-bar" class="mobile-bar" hidden>
+  <span id="mobile-bar-text"></span>
+  <button class="primary" data-action="basket">View basket</button>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

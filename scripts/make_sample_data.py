@@ -1,7 +1,7 @@
 """Generate a SMALL SYNTHETIC dataset with exactly the Instacart file schema.
 
-Purpose: lets you run and test the whole pipeline before the real data is
-downloaded. The numbers it produces mean nothing - never report them.
+Used to run and test the whole pipeline without the real data.
+The numbers it produces have no meaning.
 
     python scripts/make_sample_data.py --out data/sample --users 3000
 """

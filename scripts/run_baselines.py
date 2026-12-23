@@ -4,7 +4,7 @@
     python scripts/run_baselines.py --data-dir data/raw --protocol masked_last --max-test-users 5000
 
 Writes results/<protocol>/baselines_summary.csv (+ .md) and the user split
-results/split.csv, which you must keep fixed for every later experiment.
+results/split.csv, which every later experiment reuses.
 """
 import argparse
 import sys

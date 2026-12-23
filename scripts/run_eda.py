@@ -1,8 +1,8 @@
-"""Exploratory data analysis focused on the questions the thesis must answer.
+"""Exploratory data analysis of the Instacart data.
 
     python scripts/run_eda.py --data-dir data/raw
 
-Writes results/eda/eda_summary.md plus PNG charts you can reuse in Chapter 4.
+Writes results/eda/eda_summary.md plus PNG charts.
 """
 import argparse
 import sys

@@ -1,7 +1,7 @@
 """The two frequency-based baselines from the proposal.
 
-Every recommender follows the same tiny interface so the hybrid model you
-build later plugs into the same evaluation code:
+Every recommender follows the same tiny interface so every model,
+including the hybrid, runs through the same evaluation code:
 
     model.fit(train_baskets)          # DataFrame: order_id, user_id, order_number, product_id, ...
     model.recommend(query, k) -> list[int]   # product_ids, best first; never items in query.prefix
@@ -11,6 +11,39 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy import sparse
+
+
+def top_k_stable(scores: np.ndarray, k: int) -> np.ndarray:
+    """Column indices of the k largest values in every row, best first.
+
+    Ties are broken by the LOWER column index, so the result is the same on
+    every machine and every NumPy version (np.argpartition / np.argsort's
+    default quicksort leave the order of equal values unspecified; see
+    docs/testing/findings.md, D-01 and D-07).
+    """
+    n_rows, n_cols = scores.shape
+    k = min(k, n_cols)
+    if k <= 0:
+        return np.zeros((n_rows, 0), dtype=np.int64)
+    if k == n_cols:
+        return np.argsort(-scores, axis=1, kind="stable")
+    part = np.argpartition(-scores, k - 1, axis=1)[:, :k]
+    kth = np.take_along_axis(scores, part, axis=1).min(axis=1)   # the k-th largest value per row
+    out = np.empty((n_rows, k), dtype=np.int64)
+    for r in range(n_rows):
+        row = scores[r]
+        above = np.flatnonzero(row > kth[r])
+        tied = np.flatnonzero(row == kth[r])[: k - len(above)]
+        sel = np.concatenate([above, tied])
+        out[r] = sel[np.lexsort((sel, -row[sel]))]              # weight descending, then index ascending
+    return out
+
+
+def ranked_counts(values: pd.Series) -> pd.Index:
+    """Distinct values ordered by frequency (descending), ties by value (ascending): a fixed rule (D-01)."""
+    vc = values.value_counts()
+    order = np.lexsort((vc.index.to_numpy(), -vc.to_numpy()))
+    return vc.index[order]
 
 
 class Recommender:
@@ -40,7 +73,7 @@ class GlobalPopularity(Recommender):
 
     def fit(self, train_baskets):
         b = train_baskets if self.source == "all" else train_baskets[train_baskets["order_number"] == 1]
-        self.ranking_ = b["product_id"].value_counts().index[: self.pool].astype(int).tolist()
+        self.ranking_ = ranked_counts(b["product_id"])[: self.pool].astype(int).tolist()
         return self
 
     def recommend(self, query, k):
@@ -49,24 +82,25 @@ class GlobalPopularity(Recommender):
 
 
 class ItemCooccurrence(Recommender):
-    """"Frequently bought together": score(j) = sum over prefix items i of w(i, j).
+    """"Frequently bought together": score(j) = sum over basket items i of w(i, j).
 
-    w = raw co-occurrence count ("count") or cosine-normalised ("cosine").
-    With an empty basket (stage 0) it falls back to popularity, exactly as a
-    simple production system would. Neighbour lists are pruned to the top
-    `n_neighbors` per item to keep memory small.
-    """
+    w = raw count ("count"), cosine ("cosine"), or "conditional" P(j | i) = count / f_i (D9);
+    `pop_damping` b > 0 also divides by f_j ** b. Stage 0 falls back to popularity.
+    Neighbour lists keep the top `n_neighbors` per item."""
 
     def __init__(self, weighting: str = "count", n_neighbors: int = 200, min_count: int = 5,
-                 chunk: int = 1000, fallback: Recommender | None = None):
-        if weighting not in ("count", "cosine"):
-            raise ValueError("weighting must be 'count' or 'cosine'")
+                 chunk: int = 1000, fallback: Recommender | None = None, pop_damping: float = 0.0):
+        if weighting not in ("count", "cosine", "conditional"):
+            raise ValueError("weighting must be 'count', 'cosine' or 'conditional'")
+        if pop_damping and weighting != "conditional":
+            raise ValueError("pop_damping only applies to weighting='conditional'")
         self.weighting = weighting
+        self.pop_damping = pop_damping
         self.n_neighbors = n_neighbors
         self.min_count = min_count
         self.chunk = chunk
         self.fallback = fallback or GlobalPopularity("all")
-        self.name = f"ItemCooc[{weighting}]"
+        self.name = f"ItemCooc[{weighting}]" if not pop_damping else f"ItemCooc[{weighting},b={pop_damping:g}]"
 
     def fit(self, train_baskets):
         self.fallback.fit(train_baskets)
@@ -74,6 +108,12 @@ class ItemCooccurrence(Recommender):
         counts = b["product_id"].value_counts()
         keep = counts[counts >= self.min_count].index.astype(int).to_numpy()
         b = b[b["product_id"].isin(keep)]
+        if b.empty:                      # no item is frequent enough: every query falls back to popularity (D-04)
+            self.items_ = np.zeros(0, dtype=int)
+            self.index_ = {}
+            self.neigh_idx_ = np.zeros((0, self.n_neighbors), dtype=np.int32)
+            self.neigh_w_ = np.zeros((0, self.n_neighbors), dtype=np.float32)
+            return self
 
         item_codes, items = pd.factorize(b["product_id"], sort=True)
         order_codes, _ = pd.factorize(b["order_id"])
@@ -95,11 +135,11 @@ class ItemCooccurrence(Recommender):
             C[np.arange(len(cols)), cols] = 0            # no self-recommendation
             if self.weighting == "cosine":
                 C = C / np.sqrt(np.outer(item_freq[cols], item_freq) + 1e-9)
-            top = np.argpartition(-C, nn, axis=1)[:, :nn] if nn < n_items else np.argsort(-C, axis=1)[:, :nn]
-            w = np.take_along_axis(C, top, axis=1)
-            order = np.argsort(-w, axis=1)
-            self.neigh_idx_[cols, :nn] = np.take_along_axis(top, order, axis=1)
-            self.neigh_w_[cols, :nn] = np.take_along_axis(w, order, axis=1)
+            elif self.weighting == "conditional":
+                C = C / (item_freq[cols, None].astype(np.float64) * item_freq.astype(np.float64) ** self.pop_damping)
+            top = top_k_stable(C, nn)                      # deterministic tie-break (D-07)
+            self.neigh_idx_[cols, :nn] = top
+            self.neigh_w_[cols, :nn] = np.take_along_axis(C, top, axis=1)
         return self
 
     def scores(self, query) -> dict[int, float]:

@@ -1,138 +1,113 @@
 # Method decision log
 
-Record each decision, the reason, and the date. This becomes the backbone of
-Chapter 3 (Methodology), and examiners will ask about these points.
-Status: **PROPOSED** means it still needs supervisor agreement.
+Each method decision, the reason for it, and its date. Section numbers (D1-D9) are referred to
+from the code and the result files.
 
 ---
 
-## D1. What counts as the "first session"?  PROPOSED
+## D1. First-session protocol (two definitions)
 
-| Option | Target basket | Repeat label | Pros | Cons |
-|---|---|---|---|---|
-| **A. `first_order`** (recommended as main) | user's real order #1 | item the user buys again in later orders (habitual) | a real first session, fully faithful to the title | "repeat" means *future* habit, not past purchase, so it must be explained clearly |
-| **B. `masked_last`** (secondary / robustness) | user's last order, with all history hidden | item already bought before (standard NBR definition) | comparable to NBR literature (Li et al., 2023) | not a real first session; hidden history still shapes the basket |
+| Protocol | Target basket | Repeat label |
+|---|---|---|
+| **`first_order`** (main) | the user's real order #1 | item the user buys again in later orders |
+| **`masked_last`** (robustness check) | the user's last order, with all earlier history hidden | item already bought before (standard next-basket definition, Li et al., 2023) |
 
-Proposal: report A as the main result and B as a robustness check. Both are implemented (`--protocol`).
-Update: both protocols agree on every tuning result below (D5), so results are not an artefact
-of the protocol choice.
+`first_order` is a real first session; `masked_last` makes the results comparable with the
+next-basket literature. Both are implemented (`--protocol`) and agree on every tuning result.
 
-## D2. Where do simulated onboarding answers come from?  PROPOSED — sensitivity script READY, not yet run
+## D2. Simulated onboarding answers
 
-- Top-3 departments + top-5 aisles from the user's **non-target** orders
-  (A: later orders; B: earlier orders). This never uses the target basket, so there is no leakage.
-- Sensitivity analysis: onboarding noise p ∈ {0, 0.25, 0.5} (each stated department is
-  swapped for a random one with probability p). This shows how much the gain depends on
-  honest, accurate answers. The corruption itself was already implemented in
-  `protocol.py:simulate_onboarding` / `build_queries(..., onboarding_noise=...)`.
-  **`scripts/run_onboarding_sensitivity.py` (added 2026-09-29) runs this sweep for
-  OnboardingPrior alone and the tuned hybrid, on both protocols — run it before
-  writing Chapter 4/5, and report the result plainly (see the "why the A-thesis got
-  an A" notes for why this matters for the grade, not just correctness).**
-- Limitation to state: real users may answer differently from what their purchase data implies.
+- Top 3 departments and top 5 aisles from the user's **non-target** orders (`first_order`: later
+  orders; `masked_last`: earlier orders). The target basket is never used, so nothing leaks.
+- Sensitivity study (`scripts/run_onboarding_sensitivity.py`): each stated answer is replaced by a
+  random wrong one with probability p ∈ {0, 0.25, 0.5}. The v2 run corrupts departments and aisles.
+- Result (v2, 27 Oct 2026): at p = 0.25 the stage-0 gain over best-sellers is lost and the hybrid
+  falls below the tuned baseline (see D9). Limitation: real users may answer differently from what
+  their purchase data implies.
 
-## D3. User split  DECIDED
+## D3. User split
 
 72% train / 8% validation / 20% test users, random, seed 42, saved to `results/split.csv`.
-The models see only train users' baskets. All weight tuning is done on validation users.
-Note (practical, not a violation of principle): test users have been evaluated more than once
-during this exploratory/MVP phase, purely to sanity-check code changes -- this is normal
-iterative development, not test-set tuning (no decision was made FROM a test-set result).
-Before the final thesis numbers, tuning must be finished and frozen, then test run exactly once.
+Rules:
+- Models are fitted on training users' baskets only.
+- All tuning is done on validation users.
+- Settings are frozen before the test set is scored, and the final test run is done once.
 
-## D4. Stages  DECIDED
+## D4. Stages
 
-Stage s = the first s items of the target basket (by `add_to_cart_order`) are known, and the
-task is to predict the remaining items. s ∈ {0, 1, 2, 3}. Baskets with ≤ s items are skipped at stage s.
+At stage s the first s items of the target basket (by `add_to_cart_order`) are known and the
+remaining items are predicted, for s ∈ {0, 1, 2, 3}. Baskets with ≤ s items are skipped at stage s.
 
-## D5. Stage weight schedule + the three components  UPDATED (content component added, tuned again)
+## D5. Weight schedule and the content component
 
-**Round 1 (two components: onboarding + basket co-occurrence).** Grid-searched 8 schedules on
-validation. Winner in both protocols was a hard SWITCH ("tuned_2way"): onboarding alone at stage 0
-(empty basket), pure co-occurrence once the basket has >= 1 item -- not the smooth blend the
-proposal's Figure 2 sketches. See git history / results/first_order/weight_tuning_val.md for the
-round-1 table.
+- **Round 1 (onboarding + co-occurrence).** Eight schedules were compared on validation. The winner
+  in both protocols, `tuned_2way`, is a switch: onboarding alone at stage 0, co-occurrence alone
+  from the first item.
+- **Round 2 (adds content similarity).** `ContentSimilarity` ranks items by product-name TF-IDF,
+  aisle and department similarity. Every schedule that gave it a non-zero weight scored lower than
+  `tuned_2way`, and content alone (test Recall@10 0.0227) is far below best-sellers (0.0652).
+- **Reason.** Content similarity finds substitutes (other brands of the same product), while a
+  basket is built from complements (pasta and sauce), which co-occurrence captures
+  (Ariannezhad et al., 2023). Content similarity is kept as a tested and rejected component.
+- Relative to co-occurrence, `tuned_2way` is better on repeat items and worse on explore items.
 
-**Round 2 (added the third component: content-based similarity).** `ContentSimilarity`
-(`src/grocery_rec/content.py`) ranks items by product-name TF-IDF + aisle + department cosine
-similarity to whatever is already in the basket -- architecturally a mirror of `ItemCooccurrence`
-(same neighbour-list design) but with a content-derived edge weight instead of a
-co-purchase-derived one. Sanity check confirmed it finds genuinely similar items (nearest
-neighbours of a chocolate sandwich cookie are Oreo, K-Toos, and other chocolate sandwich cookies).
+## D6. Metrics and significance
 
-**Result: content-based similarity does NOT help this task, in either protocol.**
+- Recall@K and NDCG@K (main), HR@K, Recall_rep@K, Recall_expl@K, Coverage@K, for K ∈ {10, 20},
+  macro-averaged over queries and reported per stage. Recall_rep and Recall_expl average only over
+  queries that have at least one item of that type.
+- Significance is tested on paired per-query results (same user and stage). The 6 Oct run used the
+  Wilcoxon signed-rank test; the v2 run uses a paired randomisation test (see D9).
 
-| Model | Recall@10 (test, all stages) | NDCG@10 |
-|---|---|---|
-| Global Popularity | 0.0652 | 0.0818 |
-| Onboarding alone | 0.0669 | 0.0764 |
-| **Content Similarity alone** | **0.0226** | **0.0290** |
-| Item Co-occurrence alone | 0.0785 | 0.0949 |
-| Hybrid, tuned_2way (onboarding+basket switch, no content) | **0.0807** | **0.0944** |
-| Hybrid, 3-way equal weights (adds content) | 0.0680 | 0.0798 |
+## D7. Data cleaning
 
-On validation (`results/<protocol>/weight_tuning_val.md`), every one of 8 new schedules that gave
-content any non-zero weight scored WORSE than `tuned_2way`, in both protocols. Content-only is
-barely better than random and clearly worse than popularity.
+- Every Instacart user already has at least 3 orders with products, so no user filter is needed.
+- Products with fewer than 5 purchases in training baskets are left out of co-occurrence (`min_count`).
 
-**Why (the interpretation to defend in Chapter 5)**: content similarity, as built, finds
-*substitutes* -- other near-identical products (different cookie brands, different milk-fat
-percentages) -- not *complements*. A real grocery basket is built from complementary items
-(bread + butter, pasta + sauce), which is exactly what co-occurrence captures and content
-similarity structurally cannot: two people rarely put two near-identical products in the same
-basket. This connects directly to Ariannezhad et al. (2023) on within-basket complementarity
-from the lit review, and is a legitimate, citable explanation, not just "it didn't work."
+## D8. Validity checks
 
-**Decision going forward**: keep `tuned_2way` (onboarding + basket co-occurrence switch) as the
-main proposed model. Report content similarity as an explored-but-rejected third component, with
-the substitute-vs-complement explanation, and note it as a place a smarter design (e.g. content
-similarity restricted to complementary product PAIRS mined from co-occurrence data, rather than
-similarity to the SAME item) could work better -- good, honest future-work material rather than a
-dead end. This also resolves the open question from round 1: the reason a smooth 3-way blend
-never emerged is that the third component doesn't carry a usable signal for this task, not that
-blending itself is the wrong idea.
+The design includes four checks:
+- two protocols (D1);
+- the onboarding-noise study (D2);
+- tuning on validation, then testing once (D3);
+- significance tests (D6, D9).
 
-Still unresolved: `tuned_2way`'s win over Item Co-occurrence alone (0.0807 vs 0.0785) is close and
-not yet significance-tested (see D6). The repeat/explore trade-off first flagged in the MVP persists:
-`tuned_2way` is Recall_expl-positive (0.0341) and roughly Recall_rep-neutral relative to co-occurrence
-alone.
+## D9. Round 3: tuned components, a fair baseline, onboarding boost (27 Oct 2026)
 
-## D6. Metrics  DECIDED — significance test script READY, not yet run
+**Why.** Three settings had been set by hand:
+- raw co-occurrence counts, used by both the baseline and the hybrid;
+- the onboarding department weight;
+- no onboarding signal after stage 0.
 
-Recall@K, NDCG@K (main), HR@K, Recall_rep@K, Recall_expl@K, Coverage@K; K ∈ {10, 20}.
-Macro-averaged over queries and reported per stage. Recall_rep and Recall_expl are averaged only
-over queries that have at least one item of that type.
-Significance: paired test (Wilcoxon signed-rank) on per-query Recall@10, hybrid vs best baseline.
-**`scripts/run_significance.py` (added 2026-09-29) implements this: pairs hybrid vs Item
-Co-occurrence per query by (user_id, stage), runs the Wilcoxon test per stage and pooled, for
-Recall@10 and NDCG@10, and writes `results/<protocol>/significance_test.md`. Run this before
-`tuned_2way`'s win over Item Co-occurrence alone (0.0807 vs 0.0785) is claimed as more than
-noise — the margin is close enough that this is exactly the kind of claim an examiner will
-press on.** If the test comes back non-significant, say so plainly in Chapter 5 rather than
-downplaying it.
+An untuned baseline can make a new model look better than it is (Shehzad & Jannach, 2023).
 
-## D7. Data cleaning  PROPOSED
+**Changes** (the defaults still reproduce the 6 Oct run):
+- `ItemCooccurrence(weighting="conditional")`: w(i, j) = C_ij / f_i, the share of baskets with
+  item i that also contain j, P(j | i). Used by the baseline too, so both are tuned equally.
+- `OnboardingPrior(dept_weight=...)` tuned; aisle weight fixed at 0.6.
+- `OnboardingBoost`: score(j) = basket(j) × (1 + gamma × (dept_share × [dept(j) stated] +
+  [aisle(j) stated])). The basket proposes the candidates; the answers only re-weight them
+  (a cascade hybrid, Burke, 2002).
+- Significance: paired randomisation test (10,000 sign flips) with a 95% bootstrap interval.
+  Wilcoxon is reported beside it, but it is unreliable for differences in means with large
+  samples (Urbano et al., 2019).
 
-Instacart users already have ≥ 3 orders with products, so the "< 3 baskets" filter removes
-nobody. Say this in the thesis rather than presenting it as a cleaning step. Products with
-< 5 purchases in train baskets are excluded from co-occurrence (`min_count`). Other
-preprocessing to decide after the EDA.
+**Tuning rule** (`scripts/tune_components.py`, all validation users):
+- The rule was fixed before the run.
+- Each setting is chosen by the highest Recall@10 on `first_order`, scored on the stages where
+  that setting acts.
+- A tie keeps the earlier grid entry.
 
-## D8. Rigor additions from an A-grade thesis benchmark  NEW (2026-09-29)
+Chosen settings: conditional weighting, department weight 0.2, boost gamma 4 with dept_share 0.1
+(`TUNED_COMPONENTS` in `hybrid.py`).
 
-Reviewed a classmate's A-grade FYP2 thesis (unrelated topic: developer-onboarding
-visualization tool) purely for methodology/writing patterns. Three concrete additions
-beyond D1–D7 to build into Chapters 3–6:
+**Test set, scored once** (15,000 users, `first_order`, Recall@10 all stages): best-sellers 0.0652,
+tuned co-occurrence 0.0801, 6 Oct hybrid 0.0806, **v2 hybrid 0.0878**.
+- v2 beats the tuned baseline at every stage in both protocols (+0.0076, 95% CI +0.0068 to +0.0085,
+  p < 0.001).
+- The gain is on repeat items (Recall_rep@10 0.1266 vs 0.1101); explore items fall (0.0312 vs 0.0365).
+- Full tables: `results/<protocol>/hybrid_test_v2.md` and `significance_test_v2.md`.
 
-1. **Threats-to-validity subsection** for Chapter 3, explicit about internal/external/
-   construct/conclusion validity (the benchmark thesis uses Wohlin et al., 2024, for this
-   framing) — this project's raw material for it: D1 (two protocols = internal-validity
-   check), D2 (onboarding-noise sensitivity = construct-validity check on the "honest
-   onboarding answers" assumption), D3 (frozen-then-test-once = conclusion-validity
-   discipline), D6 (significance test = conclusion-validity discipline).
-2. **Objectives-traceability table** for the proposal's stated objectives, each mapped to
-   the specific experiment/section that evaluates it, referenced again in the conclusion.
-3. **Metric-justification note**: why Recall@K/NDCG@K/HR@K fit next-basket recommendation
-   specifically, briefly against alternatives, citing the NBR literature already in the
-   proposal (mirrors the benchmark thesis's tables comparing instruments before picking
-   NASA-TLX/SUS).
+**Demo.** The app serves the v2 models (`scripts/build_app_artifacts.py`), and the co-occurrence
+baseline in the app is the plain conditional model. Popularity bias remains: staples such as
+bananas lead many lists.

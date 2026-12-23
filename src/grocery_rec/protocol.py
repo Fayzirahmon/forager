@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from .baselines import ranked_counts
 from .data import Dataset
 
 PROTOCOLS = ("first_order", "masked_last")
@@ -82,27 +83,42 @@ def _target_orders(orders: pd.DataFrame, protocol: str) -> pd.DataFrame:
 
 def simulate_onboarding(other_items: pd.DataFrame, n_departments: int, k_departments: int = 3,
                         k_aisles: int = 5, noise: float = 0.0,
-                        rng: np.random.Generator | None = None) -> dict:
+                        rng: np.random.Generator | None = None,
+                        noise_targets=("departments",), n_aisles: int | None = None) -> dict:
     """Top-k departments/aisles from the user's NON-target orders.
 
-    `noise` = probability that each stated department is replaced by a random
-    one, to test robustness to imperfect onboarding answers (sensitivity analysis).
+    `noise` = probability that each stated answer is replaced by a random one,
+    to test robustness to imperfect onboarding answers (sensitivity analysis).
+    `noise_targets` says which answers are corrupted: departments only (the
+    6 Oct study) or ("departments", "aisles"), which needs `n_aisles` (D9).
     """
     rng = rng or np.random.default_rng(0)
-    depts = other_items["department_id"].value_counts().index[:k_departments].tolist()
-    aisles = other_items["aisle_id"].value_counts().index[:k_aisles].tolist()
-    if noise > 0:
+    # most frequent first; equal counts ordered by id, so the answers never depend on row order (D-01)
+    depts = ranked_counts(other_items["department_id"])[:k_departments].tolist()
+    aisles = ranked_counts(other_items["aisle_id"])[:k_aisles].tolist()
+    if noise > 0 and "departments" in noise_targets:
+        original = set(depts)
         for i in range(len(depts)):
             if rng.random() < noise:
-                choices = [d for d in range(1, n_departments + 1) if d not in depts]
+                # a replacement is never one of the user's true answers (D-06)
+                choices = [d for d in range(1, n_departments + 1) if d not in depts and d not in original]
                 if choices:
                     depts[i] = int(rng.choice(choices))
+    if noise > 0 and "aisles" in noise_targets:
+        if n_aisles is None:
+            raise ValueError("n_aisles is needed to corrupt aisle answers")
+        original = set(aisles)
+        for i in range(len(aisles)):
+            if rng.random() < noise:
+                choices = [a for a in range(1, n_aisles + 1) if a not in aisles and a not in original]
+                if choices:
+                    aisles[i] = int(rng.choice(choices))
     return {"departments": [int(d) for d in depts], "aisles": [int(a) for a in aisles]}
 
 
 def build_queries(ds: Dataset, users, protocol: str = "first_order", stages=(0, 1, 2, 3),
                   onboarding_k: int = 3, onboarding_noise: float = 0.0, seed: int = 42,
-                  max_users: int | None = None) -> list[Query]:
+                  max_users: int | None = None, onboarding_noise_targets=("departments",)) -> list[Query]:
     """Build stage-wise queries for the given (held-out) users."""
     rng = np.random.default_rng(seed)
     users = np.asarray(users)
@@ -125,6 +141,7 @@ def build_queries(ds: Dataset, users, protocol: str = "first_order", stages=(0, 
         other = other[other["order_number"] < other["user_id"].map(target_num)]
 
     n_depts = int(ds.products["department_id"].max())
+    n_aisles = int(ds.products["aisle_id"].max())
     other_by_user = dict(tuple(other.groupby("user_id", sort=False)))
     ctx = targets.set_index("order_id")[["order_dow", "order_hour_of_day"]].to_dict("index")
 
@@ -133,7 +150,8 @@ def build_queries(ds: Dataset, users, protocol: str = "first_order", stages=(0, 
         basket = g.sort_values("add_to_cart_order")["product_id"].astype(int).tolist()
         hist = other_by_user.get(uid)
         hist_items = set(hist["product_id"].astype(int)) if hist is not None else set()
-        onboarding = (simulate_onboarding(hist, n_depts, onboarding_k, noise=onboarding_noise, rng=rng)
+        onboarding = (simulate_onboarding(hist, n_depts, onboarding_k, noise=onboarding_noise, rng=rng,
+                                          noise_targets=onboarding_noise_targets, n_aisles=n_aisles)
                       if hist is not None else {"departments": [], "aisles": []})
         for s in stages:
             if len(basket) <= s:

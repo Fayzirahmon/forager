@@ -1,25 +1,8 @@
-"""Content-based similarity recommender: Component 3 of the three feature
-spaces in the proposal (Step 4/5) -- product metadata rather than purchase
-behaviour.
+"""Content-based similarity recommender (component 3): product metadata instead of purchases.
 
-Item-item similarity comes from three static product attributes, weighted
-and concatenated into one sparse feature vector per product:
-  - product name (TF-IDF over words)
-  - aisle (one-hot)
-  - department (one-hot)
-then L2-normalised, so a dot product between two rows is their cosine
-similarity. This never looks at train_baskets at all (only at `products`,
-which is static reference data) except to fit the popularity fallback --
-mirroring ItemCooccurrence's architecture but with a content-derived edge
-weight instead of a co-purchase-derived one, which is a deliberate, comparable
-methodological contrast (behavioural vs. content signal for the same task).
-
-Recommends items similar to what is already in the basket, so -- exactly like
-ItemCooccurrence -- it needs a seed item and falls back to popularity at
-stage 0 (empty basket). Unlike co-occurrence, its neighbours are NOT limited
-to items ever bought together, so it is the component best placed to surface
-genuinely novel (never-co-purchased) but topically related items.
-"""
+Each product is a weighted, L2-normalised vector of name TF-IDF, aisle and department, so a
+dot product is cosine similarity. Like ItemCooccurrence it needs a basket item and falls back
+to popularity at stage 0, but its neighbours need not have been bought together."""
 from __future__ import annotations
 
 import numpy as np
@@ -28,7 +11,7 @@ from scipy import sparse
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
 
-from .baselines import GlobalPopularity, Recommender
+from .baselines import GlobalPopularity, Recommender, top_k_stable
 
 
 class ContentSimilarity(Recommender):
@@ -75,11 +58,9 @@ class ContentSimilarity(Recommender):
             cols = np.arange(start, min(start + self.chunk, n_items))
             sim = (feats[cols] @ feats.T).toarray()          # (chunk, n_items) cosine similarities
             sim[np.arange(len(cols)), cols] = 0                # no self-recommendation
-            top = np.argpartition(-sim, nn - 1, axis=1)[:, :nn] if nn < n_items else np.argsort(-sim, axis=1)
-            w = np.take_along_axis(sim, top, axis=1)
-            order = np.argsort(-w, axis=1)
-            self.neigh_idx_[cols] = np.take_along_axis(top, order, axis=1)
-            self.neigh_w_[cols] = np.take_along_axis(w, order, axis=1)
+            top = top_k_stable(sim, nn)                    # deterministic tie-break (D-07)
+            self.neigh_idx_[cols] = top
+            self.neigh_w_[cols] = np.take_along_axis(sim, top, axis=1)
         return self
 
     def scores(self, query) -> dict[int, float]:

@@ -1,16 +1,8 @@
-"""Figure: what the tuned 'stage-aware' hybrid actually does.
+"""Figure: the proposed gradual weight schedule vs the tuned hard switch (panel A), and
+Recall@10 per stage, where the hybrid follows the onboarding prior at stage 0 and
+co-occurrence after it (panel B).
 
-Panel A contrasts the weight schedule proposed in the FYP proposal (Figure 2,
-a gradual shift) with the schedule that actually won the validation grid search
-(a hard switch at the first added item).
-Panel B shows the consequence: the tuned hybrid traces OnboardingPrior at
-stage 0 and ItemCooccurrence at stages 1-3 exactly, so the entire gain over the
-co-occurrence baseline comes from stage 0.
-
-    python scripts/make_switch_figure.py            # reads results/first_order/hybrid_test.csv
-
-Output: results/figures/stage_switch.png (+ .pdf for the thesis).
-"""
+    python scripts/make_switch_figure.py     # -> results/figures/stage_switch.png and .pdf"""
 import argparse
 import sys
 from pathlib import Path
